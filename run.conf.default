@@ -402,6 +402,11 @@ VICTORY_HW_RT_LIFT=1
 # label: Hardware RT: say why
 VICTORY_HW_RT_WHY=
 
+# Diagnostic: if the graphics device is lost, the log says the card addresses
+# of our buffers, to look up the address a kernel page fault names.
+# label: Buffer addresses on device loss
+VICTORY_REMOVAL_RANGES=
+
 # group: Misc
 
 # PC-style keyboard and mouse controls (see Controls in the README).

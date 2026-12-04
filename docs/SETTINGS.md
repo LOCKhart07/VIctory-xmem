@@ -48,6 +48,7 @@ choices or the accepted range.
 
 | Setting | Default | Values | Effect |
 |---|---|---|---|
+| `VICTORY_REMOVAL_RANGES` | unset | 0, 1 | Diagnostic. `1`: the card addresses of our buffers and of the title memory last shown to or hidden from the card are kept, and written to the log if the host device is lost, to look up the address a kernel page fault names. Nothing is written while the title runs, and nothing else changes |
 | `VICTORY_BVH_BUILDER` | `1` | 0, 1 | Ray tracing; `0` turns it off |
 | `VICTORY_BVH_HARDWARE` | unset | 0, 1 | Ray tracing with the card's own node test; `0` runs without it |
 | `VICTORY_BVH_LOOKAHEAD` | `0` | 0, 1 | After serving shader faults, try to show up to four adjacent 4 MiB cells in existing in-place mirrors. Compare page faults, frame times and rendering against `0` |
