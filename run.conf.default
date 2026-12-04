@@ -407,6 +407,11 @@ VICTORY_HW_RT_WHY=
 # label: Buffer addresses on device loss
 VICTORY_REMOVAL_RANGES=
 
+# Diagnostic: a log line saying what of ours stands behind the PC's memory
+# shared with the card (counters only).
+# label: Shared memory ledger
+VICTORY_SHARED_LEDGER=
+
 # group: Misc
 
 # PC-style keyboard and mouse controls (see Controls in the README).
