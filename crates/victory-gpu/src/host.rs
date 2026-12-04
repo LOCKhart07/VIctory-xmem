@@ -598,6 +598,7 @@ fn range_of<const N: usize>(ring: &RangeRing<N>, kind: RangeKind, what: RangeWha
 /// `buffer` was made, or is now known to be of `kind`.
 pub(crate) fn range_made(kind: RangeKind, buffer: &ID3D12Resource) {
     range_of(&RANGE_MADE, kind, RangeWhat::Made, buffer);
+    ledger::made_kind(kind, buffer);
 }
 
 /// Title memory `[at, at + len)` was shown to the card and the title, or
@@ -2519,14 +2520,20 @@ fn name_it(object: &impl Interface, text: impl FnOnce() -> String) {
 struct Counted {
     /// Not reset since it was made.
     fresh: std::sync::atomic::AtomicBool,
+    /// The list's number in the shared memory ledger ([`ledger`]).
+    id: u64,
 }
 
 impl Counted {
     fn new() -> Counted {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         ALIVE[0].fetch_add(1, Ordering::Relaxed);
         LISTS[3].fetch_add(1, Ordering::Relaxed);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        ledger::list_made(id);
         Counted {
             fresh: std::sync::atomic::AtomicBool::new(true),
+            id,
         }
     }
 
@@ -2547,6 +2554,7 @@ impl Drop for Counted {
         ALIVE[0].fetch_sub(1, Ordering::Relaxed);
         LISTS_GONE.fetch_add(1, Ordering::Relaxed);
         self.used();
+        ledger::list_gone(self.id);
     }
 }
 
@@ -4084,6 +4092,7 @@ pub(crate) mod awake;
 pub(crate) mod image_fence;
 #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
 pub(crate) mod indirects;
+pub(crate) mod ledger;
 pub mod node_test;
 mod panel;
 mod place;
@@ -5627,6 +5636,7 @@ impl HostList {
             (if fresh { Ok(()) } else { allocator.0.Reset() })
                 .and_then(|()| self.list.Reset(&allocator.0, None))
         };
+        ledger::list_reset(self._alive.id, allocator.1);
         drop(allocator);
         if let Err(e) = reset {
             fail(format_args!("a host command list did not reset ({e})"));
@@ -7992,6 +8002,11 @@ impl Host {
                 &mut buffer,
             )
         };
+        if made.is_ok()
+            && let Some(b) = &buffer
+        {
+            ledger::made(ledger::Maker::ReadBack, b);
+        }
         match made {
             Ok(()) => buffer,
             Err(e) => {
@@ -8076,6 +8091,8 @@ impl Host {
             && let Some(b) = &buffer
         {
             range_of(&RANGE_FLOW, RangeKind::Upload, RangeWhat::Made, b);
+            let maker = if host_stage { ledger::Maker::Staging } else { ledger::Maker::Upload };
+            ledger::made(maker, b);
         }
         match made {
             Ok(()) => Some((buffer?, data.cast())),
@@ -9931,6 +9948,9 @@ impl Host {
             shared[2] >> 20,
             shared[3] >> 20
         );
+        if ledger::on() {
+            tracing::info!("{}", ledger::line(self, shared[1]));
+        }
     }
 
     /// A buffer in system memory that the CPU maps (write-back, so reading
@@ -9984,6 +10004,11 @@ impl Host {
             && let Some(b) = &buffer
         {
             crate::book::made(b, || "a shared buffer".into());
+        }
+        if made.is_ok()
+            && let Some(b) = &buffer
+        {
+            ledger::made(ledger::Maker::Shared, b);
         }
         match made {
             Ok(()) => Some((buffer?, data.cast())),
