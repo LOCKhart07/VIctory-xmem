@@ -84,7 +84,7 @@ use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::{Interface, s};
 
-use crate::host::{HostList, host, retire, retire_resource};
+use crate::host::{HostList, RangeKind, host, retire, retire_resource};
 use crate::object::This;
 
 /// `VICTORY_HW_RT=1` (off by default): hardware ray tracing. The title's
@@ -2195,6 +2195,8 @@ impl Marks {
         if ptr.is_null() {
             return Err(windows::core::Error::empty());
         }
+        crate::host::range_made(RangeKind::Marks, &buffer);
+        crate::host::range_made(RangeKind::Marks, &back);
         Ok(Self { buffer, gpu_va, back, ptr: ptr.cast::<u32>() as *const u32, copied: AtomicU64::new(0) })
     }
 }
@@ -6203,7 +6205,17 @@ fn create_default_buffer(
             &mut res,
         )?;
     }
-    res.ok_or_else(windows::core::Error::empty)
+    let buffer = res.ok_or_else(windows::core::Error::empty)?;
+    // (For a page fault's address: `crate::host::range_made`.)
+    let kind = if state != D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE {
+        RangeKind::Card
+    } else if bytes == crate::pool::BLOCK {
+        RangeKind::StructureBlock
+    } else {
+        RangeKind::Structure
+    };
+    crate::host::range_made(kind, &buffer);
+    Ok(buffer)
 }
 
 /// A host structure's buffer of `size` bytes (counted alive, `STATS[14]`,
@@ -6307,7 +6319,9 @@ fn create_cpu_buffer(
             &mut res,
         )?;
     }
-    res.ok_or_else(windows::core::Error::empty)
+    let buffer = res.ok_or_else(windows::core::Error::empty)?;
+    crate::host::range_made(RangeKind::Cpu, &buffer);
+    Ok(buffer)
 }
 
 /// The list to record into now: through [`crate::host::HostList`]'s own,
@@ -6662,6 +6676,7 @@ impl HwRtManager {
                 let made = made.inspect_err(|e| tracing::error!(error = %e, bucket, "hwrt: no build memory")).ok()?;
                 SANITY[4].fetch_add(1, Ordering::Relaxed);
                 SANITY[5].fetch_add(bucket, Ordering::Relaxed);
+                crate::host::range_made(if kept { RangeKind::LeaseInputs } else { RangeKind::Lease }, &made);
                 made
             }
         };
@@ -7988,6 +8003,7 @@ impl HwRtManager {
             Some(piece) => piece,
             None => {
                 let (buffer, ptr) = host()?.upload_buffer(bucket)?;
+                crate::host::range_made(RangeKind::Table, &buffer);
                 // SAFETY: a live resource.
                 let gpu_va = unsafe { buffer.GetGPUVirtualAddress() };
                 (buffer, gpu_va, ptr as usize)
